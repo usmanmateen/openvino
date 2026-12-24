@@ -5,6 +5,8 @@
 #include "core/null_node.hpp"
 #include "core/operator_set.hpp"
 #include "exceptions.hpp"
+#include "openvino/op/constant.hpp"
+#include "openvino/op/gather.hpp"
 #include "openvino/op/interpolate.hpp"
 #include "utils/common.hpp"
 using namespace ov::op;
@@ -104,6 +106,50 @@ InterpolateAttrs get_resize_attrs(const ov::frontend::onnx::Node& node) {
 
     return attrs;
 }
+
+// Interpolate does not apply antialias in LINEAR_ONNX and CUBIC modes. With exclude_outside=1 and
+// half_pixel coordinates, an antialiased linear Resize, or a cubic one with cubic_coeff_a=-0.5, is
+// the same as BILINEAR_PILLOW / BICUBIC_PILLOW over the H and W axes of a 4D input. This is what
+// the PyTorch exporter writes for interpolate(antialias=True), which the PyTorch frontend converts
+// to these modes too. Returns false when the node is not of that form, or when constant scales or
+// sizes change N or C. Non-constant scales or sizes are taken to keep N and C, as in PyTorch exports.
+bool set_pillow_mode(const ov::frontend::onnx::Node& node,
+                     InterpolateAttrs& attrs,
+                     const ov::Output<ov::Node>& data,
+                     const ov::Output<ov::Node>& scale_or_sizes,
+                     const std::vector<int64_t>& axes) {
+    if (!attrs.antialias || node.get_attribute_value<int64_t>("exclude_outside", 0) != 1 ||
+        attrs.coordinate_transformation_mode != Transform_mode::HALF_PIXEL || !axes.empty()) {
+        return false;
+    }
+    const auto& rank = data.get_partial_shape().rank();
+    if (rank.is_dynamic() || rank.get_length() != 4) {
+        return false;
+    }
+    if (const auto values = ov::as_type_ptr<v0::Constant>(scale_or_sizes.get_node_shared_ptr())) {
+        if (attrs.shape_calculation_mode == v11::Interpolate::ShapeCalcMode::SCALES) {
+            const auto scales = values->cast_vector<float>();
+            if (scales.size() != 4 || scales[0] != 1.0f || scales[1] != 1.0f) {
+                return false;
+            }
+        } else {
+            const auto sizes = values->cast_vector<int64_t>();
+            const auto& shape = data.get_partial_shape();
+            if (sizes.size() != 4 || shape[0].is_dynamic() || shape[1].is_dynamic() ||
+                sizes[0] != shape[0].get_length() || sizes[1] != shape[1].get_length()) {
+                return false;
+            }
+        }
+    }
+    if (attrs.mode == InterpolateMode::LINEAR_ONNX) {
+        attrs.mode = InterpolateMode::BILINEAR_PILLOW;
+    } else if (attrs.mode == InterpolateMode::CUBIC && attrs.cube_coeff == -0.5) {
+        attrs.mode = InterpolateMode::BICUBIC_PILLOW;
+    } else {
+        return false;
+    }
+    return true;
+}
 }  // namespace
 
 namespace opset_11 {
@@ -124,6 +170,13 @@ ov::OutputVector resize(const ov::frontend::onnx::Node& node) {
         scale_or_sizes = inputs.at(2);
     }
     auto axes_attr = node.get_attribute_value<std::vector<int64_t>>("axes", {});
+    if (set_pillow_mode(node, attrs, data, scale_or_sizes, axes_attr)) {
+        // The pillow modes resize exactly two axes, so take the H and W values.
+        const auto spatial = std::make_shared<v0::Constant>(ov::element::i64, ov::Shape{2}, std::vector<int64_t>{2, 3});
+        const auto axis = std::make_shared<v0::Constant>(ov::element::i64, ov::Shape{}, 0);
+        const auto spatial_values = std::make_shared<v8::Gather>(scale_or_sizes, spatial, axis);
+        return {std::make_shared<v11::Interpolate>(data, spatial_values, spatial, attrs)};
+    }
     if (axes_attr.empty()) {
         return {std::make_shared<v11::Interpolate>(data, scale_or_sizes, attrs)};
     }
