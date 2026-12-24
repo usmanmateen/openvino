@@ -2472,6 +2472,59 @@ OPENVINO_TEST(${BACKEND_NAME}, onnx_resize11_down_sizes_cubic_half_pixel) {
     test_case.run_with_tolerance_as_fp(2.0e-5f);
 }
 
+OPENVINO_TEST(${BACKEND_NAME}, onnx_resize18_down_sizes_linear_antialias) {
+    const auto model = convert_model("resize18_down_sizes_linear_antialias.onnx");
+
+    auto test_case = ov::test::TestCase(model, s_device);
+    std::vector<float> input_data(70);
+    std::iota(input_data.begin(), input_data.end(), 1.0f);
+    test_case.add_input<float>(input_data);
+    test_case.add_expected_output<float>(
+        Shape{1, 2, 3, 4},
+        {4.523809f,  6.080000f,  7.919999f,  9.476190f,  15.523810f, 17.080002f, 18.919998f, 20.476189f,
+         26.523809f, 28.080002f, 29.919998f, 31.476189f, 39.523811f, 41.080002f, 42.919998f, 44.476189f,
+         50.523808f, 52.080002f, 53.920002f, 55.476192f, 61.523808f, 63.080002f, 64.919998f, 66.476189f});
+    test_case.run_with_tolerance_as_fp(1e-4f);
+}
+
+OPENVINO_TEST(${BACKEND_NAME}, onnx_resize18_down_sizes_cubic_antialias) {
+    const auto model = convert_model("resize18_down_sizes_cubic_antialias.onnx");
+
+    auto test_case = ov::test::TestCase(model, s_device);
+    std::vector<float> input_data(70);
+    std::iota(input_data.begin(), input_data.end(), 1.0f);
+    test_case.add_input<float>(input_data);
+    test_case.add_expected_output<float>(
+        Shape{1, 2, 3, 4},
+        {3.876788f,  5.558410f,  7.395432f,  9.077054f,  15.399867f, 17.081490f, 18.918510f, 20.600132f,
+         26.922943f, 28.604565f, 30.441589f, 32.123211f, 38.876785f, 40.558411f, 42.395432f, 44.077049f,
+         50.399864f, 52.081486f, 53.918510f, 55.600124f, 61.922943f, 63.604568f, 65.441597f, 67.123207f});
+    test_case.run_with_tolerance_as_fp(1e-4f);
+}
+
+OPENVINO_TEST(${BACKEND_NAME}, onnx_resize18_down_scales_linear_antialias) {
+    const auto model = convert_model("resize18_down_scales_linear_antialias.onnx");
+
+    auto test_case = ov::test::TestCase(model, s_device);
+    std::vector<float> input_data(48);
+    std::iota(input_data.begin(), input_data.end(), 1.0f);
+    test_case.add_input<float>(input_data);
+    test_case.add_expected_output<float>(Shape{1, 1, 3, 4},
+                                         {7.428572f,
+                                          9.214286f,
+                                          11.214287f,
+                                          13.000002f,
+                                          21.714287f,
+                                          23.500000f,
+                                          25.500000f,
+                                          27.285715f,
+                                          36.000008f,
+                                          37.785717f,
+                                          39.785721f,
+                                          41.571434f});
+    test_case.run_with_tolerance_as_fp(1e-4f);
+}
+
 OPENVINO_TEST(${BACKEND_NAME}, onnx_resize11_down_sizes_linear_pytorch_half_pixel) {
     const auto model = convert_model("resize11_down_sizes_linear_pytorch_half_pixel.onnx");
 
